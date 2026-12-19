@@ -281,6 +281,7 @@ class TestSageMakerUnifiedStudioNotebookOperator:
             deferrable=True,
             waiter_delay=20,
             timeout_configuration={"runTimeoutInMinutes": 120},
+            aws_conn_id="custom_aws_conn",
             region_name="us-west-2",
             verify="/tmp/custom-ca.pem",
             botocore_config=botocore_config,
@@ -300,6 +301,7 @@ class TestSageMakerUnifiedStudioNotebookOperator:
 
         _, kwargs = trigger.serialize()
 
+        assert kwargs["aws_conn_id"] == "custom_aws_conn"
         assert kwargs["region_name"] == "us-west-2"
         assert kwargs["verify"] == "/tmp/custom-ca.pem"
         assert kwargs["botocore_config"] == botocore_config
