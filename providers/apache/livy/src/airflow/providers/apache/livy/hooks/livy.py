@@ -507,7 +507,8 @@ class LivyAsyncHook(HttpAsyncHook):
         Wrap HttpAsyncHook; allows to change method on the same HttpAsyncHook.
 
         :param method: http method
-        :param endpoint: endpoint
+        :param endpoint: full endpoint path. Like ``LivyHook.run_method``, it is used as given:
+            ``endpoint_prefix`` is not added here, the callers include it.
         :param data: request payload
         :param headers: headers
         :return: http response
@@ -515,12 +516,6 @@ class LivyAsyncHook(HttpAsyncHook):
         method = method or self.method
         if method not in {"GET", "PATCH", "POST", "PUT", "DELETE", "HEAD"}:
             return {"status": "error", "response": f"Invalid http method {method}"}
-
-        endpoint = (
-            f"{self.endpoint_prefix}/{endpoint}"
-            if self.endpoint_prefix and endpoint
-            else endpoint or self.endpoint_prefix
-        )
 
         try:
             async with self.session(method=method) as session:

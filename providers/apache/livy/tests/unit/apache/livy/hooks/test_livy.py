@@ -23,7 +23,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import multidict
 import pytest
 import requests
-from aiohttp import ClientResponseError, RequestInfo
+from aiohttp import ClientResponseError, RequestInfo, web
+from aiohttp.test_utils import TestServer
 from requests.exceptions import RequestException
 
 from airflow.models import Connection
@@ -906,6 +907,93 @@ class TestLivyAsyncHook:
             method="GET",
             headers={},
         )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("prefix", "expected_prefix"),
+        [
+            pytest.param(None, "", id="no-prefix"),
+            pytest.param("/livy", "/livy", id="plain"),
+            pytest.param("livy", "/livy", id="no-leading-slash"),
+            pytest.param("/gateway/livy/", "/gateway/livy", id="nested-with-slashes"),
+        ],
+    )
+    async def test_requests_have_endpoint_prefix_once(
+        self, create_connection_without_db, prefix, expected_prefix
+    ):
+        """
+        The URLs really requested have the prefix exactly once.
+
+        Runs against a local HTTP server, so run_method and the HTTP session are not mocked.
+        """
+        requested_paths = []
+        log_queries = []
+
+        async def handle(request):
+            requested_paths.append(request.path)
+            if request.path.endswith("/log"):
+                log_queries.append(dict(request.query))
+            if request.path == f"{expected_prefix}/batches/{BATCH_ID}/state":
+                return web.json_response({"id": BATCH_ID, "state": "running"})
+            if request.path == f"{expected_prefix}/batches/{BATCH_ID}/log":
+                return web.json_response({"id": BATCH_ID, "from": 0, "total": 1, "log": ["line 1"]})
+            return web.json_response({"msg": "not found"}, status=404)
+
+        app = web.Application()
+        app.router.add_route("GET", "/{path:.*}", handle)
+        async with TestServer(app) as server:
+            create_connection_without_db(
+                Connection(
+                    conn_id="livy_prefix_test",
+                    conn_type="http",
+                    host=server.host,
+                    port=server.port,
+                    schema="http",
+                )
+            )
+            hook = LivyAsyncHook(livy_conn_id="livy_prefix_test", endpoint_prefix=prefix)
+
+            state = await hook.get_batch_state(BATCH_ID)
+            logs = await hook.get_batch_logs(BATCH_ID, 0, 100)
+            log_lines = await hook.dump_batch_logs(BATCH_ID)
+
+        assert requested_paths == [
+            f"{expected_prefix}/batches/{BATCH_ID}/state",
+            f"{expected_prefix}/batches/{BATCH_ID}/log",
+            f"{expected_prefix}/batches/{BATCH_ID}/log",
+        ]
+        assert log_queries == [{"from": "0", "size": "100"}] * 2
+        assert state["batch_state"] == BatchState.RUNNING
+        assert logs["status"] == "success"
+        assert log_lines == ["line 1"]
+
+    @pytest.mark.asyncio
+    async def test_run_method_uses_endpoint_as_given(self, create_connection_without_db):
+        """Like LivyHook.run_method, the async run_method does not add endpoint_prefix itself."""
+        requested_paths = []
+
+        async def handle(request):
+            requested_paths.append(request.path)
+            return web.json_response({})
+
+        app = web.Application()
+        app.router.add_route("GET", "/{path:.*}", handle)
+        async with TestServer(app) as server:
+            create_connection_without_db(
+                Connection(
+                    conn_id="livy_prefix_test",
+                    conn_type="http",
+                    host=server.host,
+                    port=server.port,
+                    schema="http",
+                )
+            )
+            hook = LivyAsyncHook(livy_conn_id="livy_prefix_test", endpoint_prefix="/livy")
+
+            result = await hook.run_method(endpoint=f"/livy/batches/{BATCH_ID}", method="GET")
+
+        assert result == {"status": "success", "response": {}}
+        assert requested_paths == [f"/livy/batches/{BATCH_ID}"]
 
     @pytest.mark.asyncio
     @mock.patch("airflow.providers.apache.livy.hooks.livy.LivyAsyncHook.run_method")
