@@ -89,7 +89,7 @@ want to - for example - force Python version used only for that execution withou
 that user used last time.
 
 You can see which value of the parameters that can be stored persistently in cache marked with >VALUE<
-in the help of the commands (for example in output of ``breeze config --help``).
+in the help of the commands (for example in output of ``breeze setup config --help``).
 
 Selecting Backend
 -----------------

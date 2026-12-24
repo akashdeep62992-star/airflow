@@ -295,7 +295,7 @@ However you can also use the ``--metadata-folder`` flag to specify the folder wi
 information about the image is stored and build the images separately on each hardware. The images are pushed
 to the registry as ``digest-only`` images without tags and digest information is stored in the locally generated
 metadata files. You can then transfer the metadata files generated on different hardware to a single machine
-and run ``breeze merge-production-images`` command below to merge and publish such
+and run ``breeze release-management merge-prod-images`` command below to merge and publish such
 multi-platform image. Again - details of this process are described in the same
 `MANUALLY_BUILDING_IMAGES.md <../../MANUALLY_BUILDING_IMAGES.md>`__ document. In case ``--metadata-folder``,
 tagging is skipped and it is only performed when you merge the images.
@@ -325,8 +325,8 @@ Merging Production images
 As described in the previous step, when you are building images separately - on separate hardware (ARM separately
 and AMD separately), you push images as ``digest-only`` images without tags and digest information is stored
 in the locally generated metadata files. You can then transfer the metadata files generated on different
-hardware to a single machine and run ``breeze merge-production-images`` command below to merge and publish
-such multi-platform image.
+hardware to a single machine and run ``breeze release-management merge-prod-images`` command below to
+merge and publish such multi-platform image.
 
 You merge "regular" and "slim" images as separate steps.
 
@@ -340,7 +340,7 @@ Or "slim" images:
 
 .. code-block:: bash
 
-     breeze release-management release-prod-images --airflow-version 2.4.0 --slim-images dist
+     breeze release-management merge-prod-images --airflow-version 3.0.0 --slim-images --metadata-folder dist
 
 By default when you are releasing the "final" image, we also tag image with "latest" tags but this
 step can be skipped if you pass the ``--skip-latest`` flag.
@@ -443,7 +443,7 @@ This prepares helm chart .tar.gz package in the dist folder.
 
 .. code-block:: bash
 
-     breeze release-management prepare-helm-chart-package --sign myemail@apache.org
+     breeze release-management prepare-helm-chart-package --sign-email myemail@apache.org
 
 .. image:: ./images/output_release-management_prepare-helm-chart-package.svg
   :target: https://raw.githubusercontent.com/apache/airflow/main/dev/breeze/doc/images/output_release-management_prepare-helm-chart-package.svg
@@ -1322,9 +1322,9 @@ Constraints version check
 """""""""""""""""""""""""
 
 To check if the constraints files are up to date in the current Airflow version, you can use the
-``breeze release-management check-constraints-updates`` command.
+``breeze release-management constraints-version-check`` command.
 
-These are all available flags of ``check-constraints-updates`` command:
+These are all available flags of ``constraints-version-check`` command:
 
 .. image:: ./images/output_release-management_constraints-version-check.svg
   :target: https://raw.githubusercontent.com/apache/airflow/main/dev/breeze/doc/images/output_release-management_constraints-version-check.svg

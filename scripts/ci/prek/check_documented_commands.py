@@ -27,10 +27,12 @@ pointing at the old name). The sync pipeline (generate-agent-skills, #68204)
 only copies the generated Commands section of AGENTS.md from
 contributing-docs; this hook is the sole validator, checking the rendered
 docs — generated and hand-written alike — against what the CLIs actually
-register. It scans AGENTS.md and the whole ``contributing-docs/`` tree, and
-also triggers on changes under ``dev/breeze/src/airflow_breeze/commands/``
-and the prek configs, so a rename re-validates the docs without any doc
-change.
+register. It scans every tracked AGENTS.md, the agent skills under
+``.agents/skills/``, the whole ``contributing-docs/`` tree and the Breeze
+documentation in ``dev/breeze/doc/`` (except the ADRs, which record past
+decisions and are not kept current). It also triggers on changes under
+``dev/breeze/src/airflow_breeze/commands/`` and the prek configs, so a rename
+re-validates the docs without any doc change.
 
 Two families are validated (precision over recall — a checker that cries wolf
 gets SKIPped):
@@ -61,6 +63,17 @@ sys.path.insert(0, str(Path(__file__).parent.resolve()))
 from common_prek_utils import AIRFLOW_ROOT_PATH, check_uv_version, console
 
 BREEZE_PROJECT_PATH = AIRFLOW_ROOT_PATH / "dev" / "breeze"
+
+# Git pathspecs of the docs to check. The Breeze ADRs record past decisions,
+# so the commands they quote are not kept current.
+DOC_PATHSPECS = (
+    ":(glob)**/AGENTS.md",
+    ":(glob).agents/skills/**/*.md",
+    ":(glob)contributing-docs/**/*.rst",
+    ":(glob)dev/breeze/doc/**/*.rst",
+    ":(glob)dev/breeze/doc/**/*.md",
+    ":(exclude,glob)dev/breeze/doc/adr/**",
+)
 BREEZE_WALKER_PATH = Path(__file__).parent.resolve() / "breeze_command_walker.py"
 
 # Words that end a command path: options, placeholders, shell syntax, paths.
@@ -234,6 +247,39 @@ def _suggest(word: str, options: frozenset[str] | set[str]) -> str:
     return f" — did you mean {' or '.join(f'`{c}`' for c in close)}?" if close else ""
 
 
+def _suggest_subcommand(word: str, node: str, registry: dict[str, BreezeCommand]) -> str:
+    """Suggest what ``word`` could be: a subcommand of ``node``, or a command of another group.
+
+    Subcommands of ``node`` are suggested by name, commands of other groups by
+    their full path. A command of another group is suggested only when it has
+    this very name (``breeze config`` → ``breeze setup config``) or a name very
+    close to it, so that a typo in a subcommand does not pull in unrelated groups.
+    """
+    children: set[str] = set()
+    paths_elsewhere: dict[str, list[str]] = {}
+    for path in sorted(registry):
+        parent, _, name = path.rpartition(" ")
+        if parent == node:
+            children.add(name)
+        elif parent and path != node:
+            paths_elsewhere.setdefault(name, []).append(path)
+    if word in paths_elsewhere:
+        close = paths_elsewhere[word][:3]
+    else:
+        scored = [
+            (difflib.SequenceMatcher(None, word, name).ratio(), name, [name])
+            for name in difflib.get_close_matches(word, sorted(children), n=2, cutoff=0.6)
+        ]
+        scored += [
+            (difflib.SequenceMatcher(None, word, name).ratio(), name, paths_elsewhere[name])
+            for name in difflib.get_close_matches(word, sorted(paths_elsewhere), n=2, cutoff=0.8)
+            if name not in children
+        ]
+        scored.sort(key=lambda item: -item[0])
+        close = [suggestion for _, _, suggestions in scored for suggestion in suggestions][:2]
+    return f" — did you mean {' or '.join(f'`{c}`' for c in close)}?" if close else ""
+
+
 def _validate_breeze(raw: str, registry: dict[str, BreezeCommand]) -> str | None:
     """Walk a breeze snippet against the tree; return a violation reason or None."""
     words = raw.split()
@@ -251,8 +297,7 @@ def _validate_breeze(raw: str, registry: dict[str, BreezeCommand]) -> str | None
             break  # leaf reached; trailing words are its arguments
         nxt = f"{node} {word}"
         if nxt not in registry:
-            subcommands = {p.rsplit(" ", 1)[1] for p in registry if p.startswith(f"{node} ")}
-            return f"`{word}` is not a subcommand of `{node}`{_suggest(word, subcommands)}"
+            return f"`{word}` is not a subcommand of `{node}`{_suggest_subcommand(word, node, registry)}"
         node, index = nxt, index + 1
     command = registry[node]
     if command.passthrough:
@@ -284,10 +329,17 @@ def find_violations(
 
 
 def _doc_paths() -> list[Path]:
-    return [
-        AIRFLOW_ROOT_PATH / "AGENTS.md",
-        *sorted((AIRFLOW_ROOT_PATH / "contributing-docs").rglob("*.rst")),
-    ]
+    """Return the tracked docs that tell contributors and agents which commands to run."""
+    result = subprocess.run(
+        ["git", "ls-files", "--", *DOC_PATHSPECS],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=AIRFLOW_ROOT_PATH,
+    )
+    paths = [AIRFLOW_ROOT_PATH / line for line in sorted(result.stdout.splitlines())]
+    # A symlink repeats a doc that is tracked under its own path too.
+    return [path for path in paths if path.is_file() and not path.is_symlink()]
 
 
 def main() -> int:

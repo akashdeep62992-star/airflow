@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from ci.prek import check_documented_commands
 from ci.prek.check_documented_commands import (
     BreezeCommand,
     BreezeIntrospectionError,
+    _doc_paths,
     build_breeze_registry,
     build_prek_hook_registry,
     extract_documented_commands,
@@ -46,7 +48,11 @@ BREEZE_REGISTRY = {
     "breeze testing core-tests": _cmd(passthrough=True),
     "breeze setup": _cmd(group=True),
     "breeze setup config": _cmd(opts={"--terminal-multiplexer", "--backend"}),
+    "breeze setup version": _cmd(),
     "breeze run": _cmd(passthrough=True),
+    "breeze verify": _cmd(),
+    "breeze ci-image": _cmd(group=True),
+    "breeze ci-image verify": _cmd(),
 }
 PREK_REGISTRY = frozenset({"ruff", "ruff-format", "mypy-dev"})
 
@@ -169,6 +175,96 @@ def test_find_violations_suggests_close_match():
     )
 
     assert "did you mean `selective-check`?" in violations[0].reason
+
+
+@pytest.mark.parametrize(
+    ("snippet", "suggestion"),
+    [
+        ("`breeze config --help`", "did you mean `breeze setup config`?"),
+        ("`breeze testing config`", "did you mean `breeze setup config`?"),
+        ("`breeze selective-check`", "did you mean `breeze ci selective-check`?"),
+        ("`breeze selective-checks`", "did you mean `breeze ci selective-check`?"),
+        ("`breeze testing verify`", "did you mean `breeze ci-image verify` or `breeze verify`?"),
+        ("`breeze setup verify`", "did you mean `breeze ci-image verify` or `breeze verify`?"),
+        ("`breeze setup versions`", "did you mean `version`?"),
+        ("`breeze ci-image verifyy`", "did you mean `verify`?"),
+        ("`breeze setup stop`", ""),
+        ("`breeze setup setup`", ""),
+        ("`breeze frobnicate`", ""),
+    ],
+    ids=[
+        "missing-group",
+        "wrong-group",
+        "missing-group-of-nested-command",
+        "missing-group-and-typo",
+        "name-in-several-groups",
+        "exact-name-elsewhere-beats-close-subcommand",
+        "typo-of-subcommand",
+        "typo-of-subcommand-ignores-same-name-elsewhere",
+        "weak-match-in-another-group",
+        "group-repeated",
+        "nothing-close",
+    ],
+)
+def test_find_violations_suggests_subcommand_or_command_of_another_group(snippet: str, suggestion: str):
+    violations = find_violations(extract_documented_commands(snippet), BREEZE_REGISTRY, PREK_REGISTRY)
+
+    assert len(violations) == 1
+    assert violations[0].reason.partition(" — ")[2] == suggestion
+
+
+@pytest.fixture
+def docs_repo(tmp_path, monkeypatch) -> Path:
+    """A git repository holding docs inside and outside the checked set."""
+    files = [
+        "AGENTS.md",
+        "dev/AGENTS.md",
+        "dev/NOT_AGENTS.md",
+        ".agents/skills/some-skill/SKILL.md",
+        ".agents/skills/some-skill/references/more.md",
+        ".agents/skills/some-skill/scripts/run.sh",
+        "contributing-docs/08_static_code_checks.rst",
+        "contributing-docs/testing/unit_tests.rst",
+        "dev/breeze/doc/05_test_commands.rst",
+        "dev/breeze/doc/ci/02_images.md",
+        "dev/breeze/doc/images/output_shell.txt",
+        "dev/breeze/doc/adr/0002-implement-standalone-python-command.md",
+        "dev/README.md",
+    ]
+    for file in files:
+        (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / file).write_text("`breeze shell`\n")
+    (tmp_path / "task-sdk").mkdir()
+    (tmp_path / "task-sdk" / "AGENTS.md").symlink_to(tmp_path / "dev" / "AGENTS.md")
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "--all"], cwd=tmp_path, check=True)
+    (tmp_path / "contributing-docs" / "untracked.rst").write_text("`breeze shell`\n")
+    monkeypatch.setattr(check_documented_commands, "AIRFLOW_ROOT_PATH", tmp_path)
+    return tmp_path
+
+
+def test_doc_paths_are_agent_instructions_contributing_docs_and_breeze_docs(docs_repo: Path):
+    assert [path.relative_to(docs_repo).as_posix() for path in _doc_paths()] == [
+        ".agents/skills/some-skill/SKILL.md",
+        ".agents/skills/some-skill/references/more.md",
+        "AGENTS.md",
+        "contributing-docs/08_static_code_checks.rst",
+        "contributing-docs/testing/unit_tests.rst",
+        "dev/AGENTS.md",
+        "dev/breeze/doc/05_test_commands.rst",
+        "dev/breeze/doc/ci/02_images.md",
+    ]
+
+
+def test_doc_paths_skip_tracked_doc_that_is_deleted_on_disk(docs_repo: Path):
+    (docs_repo / "dev" / "AGENTS.md").unlink()
+
+    assert docs_repo / "dev" / "AGENTS.md" not in _doc_paths()
+    assert docs_repo / "AGENTS.md" in _doc_paths()
+
+
+def test_doc_paths_of_the_repository_are_not_empty():
+    assert check_documented_commands.AIRFLOW_ROOT_PATH / "AGENTS.md" in _doc_paths()
 
 
 def test_prek_registry_includes_root_and_nested_hook_ids():

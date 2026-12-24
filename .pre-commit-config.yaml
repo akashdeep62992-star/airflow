@@ -1518,11 +1518,14 @@ repos:
         language: python
         files: >
           (?x)
-          ^AGENTS\.md$|
+          ^(?:.*/)?AGENTS\.md$|
+          ^\.agents/skills/.*\.md$|
           ^contributing-docs/.*\.rst$|
+          ^dev/breeze/doc/.*\.(?:rst|md)$|
           ^dev/breeze/src/airflow_breeze/commands/|
           ^(?:.*/)?\.pre-commit-config\.yaml$|
           ^scripts/ci/prek/check_documented_commands\.py$
+        exclude: ^dev/breeze/doc/adr/
         pass_filenames: false
         require_serial: true
         additional_dependencies: ['pyyaml', 'rich>=13.6.0']

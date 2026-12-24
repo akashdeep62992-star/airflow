@@ -163,7 +163,7 @@ For example this will run ``amazon`` and ``google`` tests in parallel:
 
     breeze testing providers-tests --parallel-test-types "Providers[amazon] Providers[google]" --run-in-parallel
 
-Here is the detailed set of options for the ``breeze testing providers-test`` command.
+Here is the detailed set of options for the ``breeze testing providers-tests`` command.
 
 .. image:: ./images/output_testing_providers-tests.svg
   :target: https://raw.githubusercontent.com/apache/airflow/main/dev/breeze/doc/images/output_testing_providers-tests.svg
@@ -455,9 +455,9 @@ You can:
 * Run complete test run with ``breeze k8s run-complete-tests`` - performing the full cycle of creating
   cluster, uploading the image, deploying airflow, running tests and deleting the cluster
 * Enter the interactive kubernetes test environment with ``breeze k8s shell`` and ``breeze k8s k9s`` command
-* Run multi-cluster-operations ``breeze k8s list-all-clusters`` and
-  ``breeze k8s delete-all-clusters`` commands as well as running complete tests in parallel
-  via ``breeze k8s dump-logs`` command
+* Run operations on all created clusters by passing the ``--all`` flag to the ``breeze k8s status``,
+  ``breeze k8s delete-cluster`` and ``breeze k8s logs`` commands, as well as run complete tests for
+  several clusters in parallel with ``breeze k8s run-complete-tests --run-in-parallel``
 
 This is described in detail in `Testing Kubernetes </contributing-docs/testing/k8s_tests.rst>`_.
 
