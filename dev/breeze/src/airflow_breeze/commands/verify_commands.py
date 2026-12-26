@@ -19,7 +19,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import re
 import sys
 from subprocess import CompletedProcess
 
@@ -30,15 +29,14 @@ from rich.table import Table
 from airflow_breeze.branch_defaults import AIRFLOW_BRANCH, DEFAULT_AIRFLOW_CONSTRAINTS_BRANCH
 from airflow_breeze.commands.common_options import option_verbose
 from airflow_breeze.commands.main_command import main
-from airflow_breeze.global_constants import GithubEvents
+from airflow_breeze.global_constants import APACHE_AIRFLOW_GITHUB_REPOSITORY, GithubEvents
 from airflow_breeze.utils.console import get_console, get_stderr_console
+from airflow_breeze.utils.git_remotes import get_github_repo
 from airflow_breeze.utils.path_utils import AIRFLOW_ROOT_PATH
 from airflow_breeze.utils.reproduce_ci import SKIP_LOCAL_REPRODUCTION
 from airflow_breeze.utils.run_utils import run_command
 from airflow_breeze.utils.shared_options import get_verbose
 from airflow_breeze.utils.verification_plan import LeanSelectiveChecks, build_local_verification_plan
-
-APACHE_AIRFLOW_URL = re.compile(r"github\.com[:/]apache/airflow(\.git)?/?$")
 
 
 def _run_git(*args: str) -> CompletedProcess:
@@ -58,7 +56,7 @@ def find_default_base_ref() -> str | None:
     remotes = []
     for line in _run_git("config", "--get-regexp", r"^remote\..*\.url$").stdout.splitlines():
         key, _, url = line.partition(" ")
-        if APACHE_AIRFLOW_URL.search(url.strip()):
+        if (get_github_repo(url.strip()) or "").casefold() == APACHE_AIRFLOW_GITHUB_REPOSITORY:
             remotes.append(key.removeprefix("remote.").removesuffix(".url"))
     for remote in sorted(remotes, key=lambda name: (name != "upstream", name)):
         ref = f"{remote}/{AIRFLOW_BRANCH}"

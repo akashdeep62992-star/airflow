@@ -259,6 +259,27 @@ APACHE_SSH = "git@github.com:apache/airflow.git"
             {"origin": "https://github.com/apache/airflow-site.git"}, {"origin"}, None, id="other-apache-repo"
         ),
         pytest.param({"origin": FORK}, {"origin"}, None, id="fork-only"),
+        pytest.param(
+            {"origin": FORK, "upstream": "git@github-personal:apache/airflow.git"},
+            {"origin", "upstream"},
+            "upstream/main",
+            id="ssh-host-alias",
+        ),
+        pytest.param(
+            {"origin": FORK, "upstream": "ssh://git@github.com:22/apache/airflow.git"},
+            {"origin", "upstream"},
+            "upstream/main",
+            id="ssh-url-with-port",
+        ),
+        pytest.param(
+            {"origin": FORK, "upstream": "https://GitHub.com/Apache/Airflow.git"},
+            {"origin", "upstream"},
+            "upstream/main",
+            id="other-case",
+        ),
+        pytest.param(
+            {"origin": "https://notgithub.com/apache/airflow.git"}, {"origin"}, None, id="other-host"
+        ),
     ],
 )
 @patch("airflow_breeze.commands.verify_commands.run_command", autospec=True)
